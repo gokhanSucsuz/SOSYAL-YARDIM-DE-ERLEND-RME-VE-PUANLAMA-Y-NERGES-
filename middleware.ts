@@ -36,6 +36,7 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith('/api/sso/callback') ||
     pathname.startsWith('/api/sso/logout') ||
     pathname.startsWith('/api/sso/status') ||
+    pathname.startsWith('/api/sso/mobile-auth') ||
     pathname.startsWith('/yetkisiz-erisim');
 
   if (ssoSecret && !isSsoPublicPath) {
