@@ -16,7 +16,9 @@ export async function encryptSession(payload: SessionPayload) {
   return await new SignJWT(payload)
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
-    .setExpirationTime('1d') // 1 day expiration
+    // VakıfPanel harici alt sistemlerde bağımsız oturum süresi kısıtı yoktur;
+    // oturum ömrü merkezi VakıfPanel kapısı (vakif_panel_gate) tarafından yönetilir.
+    .setExpirationTime('30d')
     .sign(key);
 }
 

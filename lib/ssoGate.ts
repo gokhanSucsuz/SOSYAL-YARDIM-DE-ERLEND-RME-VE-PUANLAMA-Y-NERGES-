@@ -122,9 +122,12 @@ export type PanelLaunchClaims = {
   aud?: string;
   exp?: number;
   email?: string;
+  name?: string;
   jti?: string;
   uid?: string;
   username?: string;
+  userRole?: string;
+  role?: string;
   sid?: string;
   tv?: number;
   sessionExp?: number;

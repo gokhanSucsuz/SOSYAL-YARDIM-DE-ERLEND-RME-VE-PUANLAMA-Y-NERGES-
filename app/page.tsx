@@ -110,15 +110,40 @@ export default function Dashboard() {
   };
 
   useEffect(() => {
-    const userStr = localStorage.getItem('currentUser');
-    if (!userStr) {
-      router.push('/login');
-      return;
-    }
-    const currentUser = JSON.parse(userStr);
-    setUser(currentUser);
-    
-    const loadData = async () => {
+    let cancelled = false;
+
+    const initDashboard = async () => {
+      let currentUser: any = null;
+      try {
+        const meRes = await fetch('/api/auth/me', { credentials: 'include', cache: 'no-store' });
+        if (meRes.ok) {
+          const meData = await meRes.json();
+          if (meData?.user && !meData.user.requires2FA && !meData.user.needsSetup) {
+            currentUser = meData.user;
+            localStorage.setItem('currentUser', JSON.stringify(currentUser));
+          }
+        }
+      } catch {
+        // Çevrimdışıysa yerel önbellekten devam et
+      }
+
+      if (!currentUser) {
+        const userStr = localStorage.getItem('currentUser');
+        if (!userStr) {
+          if (!cancelled) router.push('/login');
+          return;
+        }
+        try {
+          currentUser = JSON.parse(userStr);
+        } catch {
+          if (!cancelled) router.push('/login');
+          return;
+        }
+      }
+
+      if (cancelled) return;
+      setUser(currentUser);
+
       try {
         const [loadedMeetings, usersRes] = await Promise.all([
           getAllMeetings(),
@@ -162,11 +187,14 @@ export default function Dashboard() {
       } catch (err) {
         console.error(err);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
     
-    loadData();
+    initDashboard();
+    return () => {
+      cancelled = true;
+    };
   }, [router]);
 
   // Otomatik Yenileme Polling (30 saniye)

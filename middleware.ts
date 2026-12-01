@@ -131,7 +131,7 @@ export async function middleware(req: NextRequest) {
     ) {
       return NextResponse.next();
     }
-    
+
     // Redirect everything else
     if (pathname.startsWith('/api/')) {
       return NextResponse.json({ error: 'Sistem şu an bakımdadır.' }, { status: 503 });
@@ -144,8 +144,14 @@ export async function middleware(req: NextRequest) {
     return NextResponse.redirect(new URL('/', req.url));
   }
 
-  // Allow /sa-login to bypass google gate
-  if (pathname === '/sa-login' || pathname.startsWith('/api/auth/sa-login')) {
+  // Allow /sa-login to bypass google gate (ve aktif oturum varsa doğrudan ana sayfaya yönlendir)
+  if (pathname === '/sa-login') {
+    if (sessionPayload && !sessionPayload.requires2FA && !sessionPayload.needsSetup) {
+      return NextResponse.redirect(new URL('/', req.url));
+    }
+    return NextResponse.next();
+  }
+  if (pathname.startsWith('/api/auth/sa-login')) {
     return NextResponse.next();
   }
 
@@ -225,8 +231,14 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  // If path is /login or /forgot-password, they are allowed to see it since they passed the gate
-  if (pathname === '/login' || pathname === '/forgot-password') {
+  // Aktif oturumu olan kullanıcıyı tekrar /login ekranına sokmadan doğrudan ana sayfaya yönlendir
+  if (pathname === '/login') {
+    if (sessionPayload && !sessionPayload.requires2FA && !sessionPayload.needsSetup) {
+      return NextResponse.redirect(new URL('/', req.url));
+    }
+    return NextResponse.next();
+  }
+  if (pathname === '/forgot-password') {
     return NextResponse.next();
   }
 
