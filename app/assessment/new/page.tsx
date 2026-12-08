@@ -2,9 +2,9 @@
 
 export const dynamic = "force-dynamic";
 
-import React, { useState, useMemo, useEffect, Suspense } from 'react';
+import React, { useState, useMemo, useEffect, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { 
   ShieldCheck, ChevronRight, ChevronLeft, Save, AlertTriangle, ArrowLeft, CheckCircle2, Info,
   Tv, Smartphone, Wind, Flame, Box, Shirt, Sparkles, Plug, User, MapPin, Phone, Hash, Users, Activity, Minus, Plus,
@@ -37,6 +37,10 @@ function NewAssessmentContent() {
   
   const [user, setUser] = useState<any>(null);
   const [step, setStep] = useState(0);
+  const [maxReachedStep, setMaxReachedStep] = useState(0);
+  const mainScrollRef = useRef<HTMLDivElement | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const tcInputRef = useRef<HTMLInputElement | null>(null);
   const [meetingId, setMeetingId] = useState<string | undefined>(initialMeetingId);
   const [meetingInfo, setMeetingInfo] = useState<any>(null);
   const [allAssessments, setAllAssessments] = useState<any[]>([]);
@@ -175,6 +179,35 @@ function NewAssessmentContent() {
 
   const set = (key: string, value: any) => setState(s => ({ ...s, [key]: value }));
 
+  const handleApplicantNameChange = (rawValue: string) => {
+    const tcMatch = rawValue.match(/(?<!\d)(\d{11})(?!\d)/);
+    if (tcMatch) {
+      const extractedTc = tcMatch[1];
+      const cleanedName = rawValue
+        .replace(tcMatch[0], ' ')
+        .replace(/[\t\r\n]+/g, ' ')
+        .replace(/\s{2,}/g, ' ')
+        .replace(/^[\s\-–—:|/(),]+|[\s\-–—:|/(),]+$/g, '')
+        .trim();
+      setState(s => ({
+        ...s,
+        applicantName: cleanedName,
+        applicantTc: extractedTc,
+      }));
+      return;
+    }
+    set('applicantName', rawValue);
+  };
+
+  const goToStep = (targetStep: number) => {
+    const clamped = Math.max(0, Math.min(stepsCount - 1, targetStep));
+    setStep(clamped);
+    setMaxReachedStep(prev => Math.max(prev, clamped));
+    if (mainScrollRef.current) {
+      mainScrollRef.current.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
+  };
+
   // TC geçmiş araması
   useEffect(() => {
     if (state.applicantTc.length === 11 && allAssessments.length > 0) {
@@ -204,6 +237,24 @@ function NewAssessmentContent() {
   const isTcAlgorithmValid = isValidTcKimlik(state.applicantTc);
   const isIdentityValid = state.applicantName.trim() !== "" && state.applicantTc.length === 11;
   const canProceed = step === 0 ? isIdentityValid : (step === 8 ? state.systemChecksDone : true);
+
+  const handleNextStep = async () => {
+    if (step === 0 && !isIdentityValid) {
+      if (!state.applicantName.trim()) {
+        await showAlert('Devam edebilmek için lütfen "Adı Soyadı" alanını doldurunuz.', 'warning');
+        nameInputRef.current?.focus();
+      } else {
+        await showAlert('Devam edebilmek için lütfen 11 haneli "T.C. Kimlik No" alanını eksiksiz giriniz.', 'warning');
+        tcInputRef.current?.focus();
+      }
+      return;
+    }
+    if (step === 8 && !state.systemChecksDone) {
+      await showAlert('Sonraki adıma geçebilmek için sistem sorgularının (SOYBİS, SGK, Tapu vb.) yapıldığını onaylayınız.', 'warning');
+      return;
+    }
+    goToStep(step + 1);
+  };
 
   const handleSave = async () => {
     if (!user || isSaving) return;
@@ -390,13 +441,28 @@ function NewAssessmentContent() {
         {stepNames.map((name, idx) => {
           const isActive = step === idx;
           const isPassed = step > idx;
+          const isReachable = idx === 0 || idx <= maxReachedStep || isPassed || (canProceed && (idx <= 8 || state.systemChecksDone));
           return (
-            <motion.button
-              whileTap={{ scale: 0.95 }}
+            <button
               key={idx}
               type="button"
               onClick={() => {
-                if (idx === 0 || isPassed || canProceed) setStep(idx);
+                if (idx === 0) {
+                  goToStep(0);
+                  return;
+                }
+                if (!isIdentityValid) {
+                  showAlert('Diğer adımlara geçebilmek için önce 1. Adımdaki Adı Soyadı ve 11 haneli T.C. Kimlik No alanlarını doldurunuz.', 'warning');
+                  return;
+                }
+                if (idx === 9 && !state.systemChecksDone) {
+                  showAlert('Özet/Kaydet adımına geçmeden önce 9. Adımdaki sistem sorguları onayını işaretleyiniz.', 'warning');
+                  goToStep(8);
+                  return;
+                }
+                if (isReachable || isIdentityValid) {
+                  goToStep(idx);
+                }
               }}
               className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold whitespace-nowrap transition-all touch-manipulation shrink-0 flex items-center gap-1 ${
                 isActive
@@ -416,24 +482,16 @@ function NewAssessmentContent() {
                 </span>
               )}
               <span>{name.split('. ')[1] || name}</span>
-            </motion.button>
+            </button>
           );
         })}
       </div>
 
       {/* Main Content Area */}
-      <div className="flex-1 min-h-0 w-full overflow-y-auto px-3 sm:px-6 py-2 flex flex-col items-center justify-start bg-slate-50/50 dark:bg-slate-950/40">
+      <div ref={mainScrollRef} className="flex-1 min-h-0 w-full overflow-y-auto px-3 sm:px-6 py-2 flex flex-col items-center justify-start bg-slate-50/50 dark:bg-slate-950/40">
         <main className="w-full max-w-6xl xl:max-w-7xl flex-1 flex flex-col">
           <div className="w-full flex-1 flex flex-col">
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={step}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.16, ease: "easeInOut" }}
-                className="flex-1 flex flex-col"
-              >
+            <div key={step} className="flex-1 flex flex-col">
                 {step === 0 && (
                   <div className="flex-1 flex flex-col justify-start space-y-2.5">
                     <div className="flex items-center justify-between bg-primary-500/10 dark:bg-primary-950/40 border border-primary-500/20 px-3.5 py-1.5 rounded-xl shrink-0">
@@ -455,11 +513,12 @@ function NewAssessmentContent() {
                             <User size={13} className="text-primary-500" /> Adı Soyadı *
                           </label>
                           <input 
+                            ref={nameInputRef}
                             type="text" 
                             value={state.applicantName}
-                            onChange={e => set('applicantName', e.target.value)}
+                            onChange={e => handleApplicantNameChange(e.target.value)}
                             className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-xl py-2 px-3 text-sm font-bold text-slate-900 dark:text-white placeholder-slate-400 focus:ring-2 focus:ring-primary-500 outline-none transition-all"
-                            placeholder="Örn: Ayşe Yılmaz"
+                            placeholder="Örn: Ayşe Yılmaz (veya Ad Soyad + TC)"
                           />
                         </div>
 
@@ -468,11 +527,11 @@ function NewAssessmentContent() {
                             <Hash size={13} className="text-primary-500" /> T.C. Kimlik No *
                           </label>
                           <input 
+                            ref={tcInputRef}
                             type="text" 
-                            maxLength={11}
                             inputMode="numeric"
                             value={state.applicantTc}
-                            onChange={e => set('applicantTc', e.target.value.replace(/[^0-9]/g, ''))}
+                            onChange={e => set('applicantTc', e.target.value.replace(/[^0-9]/g, '').slice(0, 11))}
                             className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-xl py-2 px-3 text-sm font-bold text-slate-900 dark:text-white placeholder-slate-400 focus:ring-2 focus:ring-primary-500 outline-none transition-all"
                             placeholder="11 Haneli TC No"
                           />
@@ -1113,8 +1172,7 @@ function NewAssessmentContent() {
                     </motion.div>
                   </div>
                 )}
-              </motion.div>
-            </AnimatePresence>
+            </div>
 
           </div>
         </main>
@@ -1122,14 +1180,13 @@ function NewAssessmentContent() {
 
       {/* Ergonomic Bottom Navigation Bar as flex child */}
       <div className="shrink-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-3 sm:px-4 py-2 sm:py-2.5 shadow-lg z-30 flex items-center justify-between gap-2 sm:gap-3">
-        <motion.button
-          whileTap={{ scale: 0.95 }}
+        <button
           type="button"
           onClick={() => {
             if (step === 0) {
               handleClose();
             } else {
-              setStep(s => Math.max(0, s - 1));
+              goToStep(step - 1);
             }
           }}
           className={`flex items-center justify-center px-3.5 sm:px-4 py-2 rounded-xl font-bold text-xs sm:text-sm min-h-[40px] transition-all touch-manipulation ${
@@ -1143,7 +1200,7 @@ function NewAssessmentContent() {
           ) : (
             <><ChevronLeft size={18} className="mr-1" /> Geri</>
           )}
-        </motion.button>
+        </button>
         
         <div className="text-center px-1">
           <div className="flex items-center justify-center gap-1.5 sm:gap-2">
@@ -1161,19 +1218,17 @@ function NewAssessmentContent() {
         </div>
 
         {step < stepsCount - 1 ? (
-          <motion.button
-            whileTap={{ scale: 0.95 }}
+          <button
             type="button"
-            onClick={() => setStep(s => Math.min(stepsCount - 1, s + 1))}
-            disabled={!canProceed}
-            className={`flex items-center justify-center px-5 py-2 rounded-xl font-black text-xs sm:text-sm min-h-[40px] transition-all shadow-md touch-manipulation ${
+            onClick={handleNextStep}
+            className={`flex items-center justify-center px-5 py-2 rounded-xl font-black text-xs sm:text-sm min-h-[40px] transition-all shadow-md touch-manipulation active:scale-95 ${
               !canProceed
-                ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 cursor-not-allowed border border-slate-300 dark:border-slate-700'
+                ? 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-300 dark:border-slate-700 hover:bg-slate-300/70 dark:hover:bg-slate-700'
                 : 'bg-gradient-to-r from-primary-600 to-indigo-600 hover:from-primary-500 hover:to-indigo-500 text-white shadow-primary-600/30'
             }`}
           >
             Sonraki Adım <ChevronRight size={18} className="ml-1" />
-          </motion.button>
+          </button>
         ) : (
           <motion.button
             whileTap={{ scale: isSaving ? 1 : 0.95 }}

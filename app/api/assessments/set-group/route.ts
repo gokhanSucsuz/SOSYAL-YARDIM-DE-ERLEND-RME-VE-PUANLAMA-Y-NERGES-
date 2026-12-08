@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import mongoose from 'mongoose';
 import connectToDatabase from '@/lib/mongodb';
 import Assessment from '@/models/Assessment';
 import AuditLog from '@/models/AuditLog';
@@ -15,45 +14,38 @@ export async function POST(req: NextRequest) {
     }
 
     const sessionData = await getSession(req);
-    const actorId = sessionData?.id || 'unknown';
-    const actorName = sessionData?.name || 'unknown';
-    const actorRole = sessionData?.role || 'unknown';
+    const actorId = String(sessionData?.id || '').trim() || 'unknown';
+    const actorName = String(sessionData?.name || '').trim() || 'unknown';
+    const actorRole = String(sessionData?.role || '').trim() || 'unknown';
     const ipAddress = req.headers.get('x-forwarded-for') || 'unknown';
 
-    // Start MongoDB session for transaction
-    const dbSession = await mongoose.startSession();
-    dbSession.startTransaction();
+    // Perform batch update directly (compatible with both standalone MongoDB and replica sets)
+    const updateResult = await Assessment.updateMany(
+      { id: { $in: ids } },
+      { $set: { managerGroup: groupName || '' } }
+    );
 
+    // Create Audit Logs non-blockingly
     try {
-      // Perform batch update
-      await Assessment.updateMany(
-        { id: { $in: ids } },
-        { $set: { managerGroup: groupName || '' } },
-        { session: dbSession }
-      );
-
-      // Create Audit Logs for each
       const auditDocs = ids.map((id: string) => ({
         action: 'BATCH_ASSIGN_GROUP',
         actorId,
         actorName,
         actorRole,
         targetResource: 'ASSESSMENT',
-        targetId: id,
+        targetId: String(id),
         ipAddress,
         details: { managerGroup: groupName || '' }
       }));
-      await AuditLog.insertMany(auditDocs, { session: dbSession });
-
-      await dbSession.commitTransaction();
-      dbSession.endSession();
-
-      return NextResponse.json({ success: true, updatedCount: ids.length });
-    } catch (txErr) {
-      await dbSession.abortTransaction();
-      dbSession.endSession();
-      throw txErr;
+      await AuditLog.insertMany(auditDocs, { ordered: false });
+    } catch (auditErr) {
+      console.error('AuditLog insert warning in batch group assignment:', auditErr);
     }
+
+    return NextResponse.json({
+      success: true,
+      updatedCount: updateResult.modifiedCount ?? ids.length
+    });
   } catch (error) {
     console.error('Error in batch assessment group assignment:', error);
     return NextResponse.json({ error: 'Toplu grup ataması başarısız oldu' }, { status: 500 });
